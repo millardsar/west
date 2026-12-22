@@ -671,8 +671,11 @@ const POSSE_INFO = {"key":"west","short":"West Posse","header":"West Millard She
 </script>
 <script>
 /* ================= Duty Log: core (shared by the East and West posses) ================= */
-const APP_VERSION = 'V1.8.2';
+const APP_VERSION = 'V1.8.3';
 const CHANGELOG = [
+  { v: 'V1.8.3', date: 'December 22, 2026', items: [
+    'Admins can change a mission\'s name right in its edit window (Mission name, at the top of Details), for open, completed and closed missions. Save changes renames it everywhere: entries, the Log list, photos, expenses, the Duty Board and anyone on duty.',
+    'A name another mission already uses is not allowed there (use Merge… to combine two missions). Ongoing items keep their capitals; monthly meetings keep their automatic name.'] },
   { v: 'V1.8.2', date: 'November 26, 2026', items: [
     'My Stats: tap anywhere on an entry to edit it. The Edit Entry page has a Back button in its header.',
     'Save and Cancel (and similar pairs) now sit side by side on one line everywhere in the app.',
@@ -2842,7 +2845,7 @@ function renderMissions() {
           <div class="bpair" style="margin-top:8px"><button class="btn bmd mcopy" type="button">Copy map link</button>
           ${admin && conn.caltopo ? '<button class="btn bmd mbak" type="button">Back up map now</button>' : ''}</div>`
         : edit && conn.caltopo ? `<button class="btn bmd bfull mmk" type="button">🗺 Create CalTopo map</button>` : '';
-      const details = edit ? `<h5>Details</h5><label>MCSO case #<input class="mcs" maxlength="40" value="${esc(m.caseNo || '')}" style="max-width:300px"></label>
+      const details = edit ? `<h5>Details</h5>${isMeetingName(m.name) ? '' : `<label>Mission name<textarea class="mnm grow1" rows="1" maxlength="80">${esc(m.name)}</textarea></label>`}<label>MCSO case #<input class="mcs" maxlength="40" value="${esc(m.caseNo || '')}" style="max-width:300px"></label>
           <label>Incident Location<textarea class="mlc grow1" rows="1" maxlength="200">${esc(m.location || '')}</textarea></label>
           <div class="bpair"><button class="btn bmd mlpk" type="button">🗺 Pick on map</button><button class="btn bmd mlsv" type="button">★ Saved</button></div>
           <label style="margin-top:12px">Staging Point<textarea class="mst grow1" rows="1" maxlength="120">${esc(m.staging || '')}</textarea></label>
@@ -2883,7 +2886,7 @@ function renderMissions() {
           </select></label></div>
           <label class="chk" style="margin:10px 0 0"><input type="checkbox" class="mjt" ${m.joint ? 'checked' : ''}> Joint mission (East &amp; West)</label>
           <button class="btn blg msave" type="button">Save changes</button>
-          <p class="muted small" style="margin:6px 0 0">Saves the details and notes above. Type, status and joint save as soon as you change them.</p></div>` : '';
+          <p class="muted small" style="margin:6px 0 0">Saves the name, details and notes above. Type, status and joint save as soon as you change them.</p></div>` : '';
       const reportPart = edit ? `<div class="msec"><h5>Mission report</h5><div class="rpt"><button class="btn blg mrep" type="button" style="margin-top:0">Create Mission Report (PDF)</button>
           <p class="muted small" style="margin:8px 0 0">Creating the report <b>locks the mission</b>: no new time, edits or expenses. Photos can still be added. An admin can unlock it.</p>
           <p class="small" style="margin:8px 0 0">🔓 Unlocked · <button class="link mlock" type="button" style="color:var(--navy);padding:0">Lock now without a report</button></p></div></div>` : '';
@@ -3052,7 +3055,24 @@ function renderMissions() {
     q('.mlsv').onclick = () => openSaved(q('.mlc')); q('.mssv').onclick = () => openSaved(q('.mst'));
     growBox(q('.mlc')); growBox(q('.mst')); if (q('.mdt')) growBox(q('.mdt'));
     if (q('.mbn')) q('.mbn').onchange = ev => busy(q('.mbn'), async () => { setData(await run('apiMissionBanner', S.creds, m.name, ev.target.value)); toast('Banner updated.'); });
-    q('.msave').onclick = () => { const p = detailPatch(); if (Object.keys(p).length) save(p, 'Saved.'); else toast('Nothing to save.'); };
+    if (q('.mnm')) { if (m.status !== 'Ongoing') capsInput(q('.mnm')); growBox(q('.mnm')); }
+    q('.msave').onclick = ev => {
+      const p = detailPatch();
+      const nm = q('.mnm') ? q('.mnm').value.replace(/\s+/g, ' ').trim() : m.name;
+      if (!nm) { toast('Enter the mission name.', true); q('.mnm').focus(); return; }
+      const renamed = nm.toLowerCase() !== m.name.toLowerCase();
+      if (!renamed) { if (Object.keys(p).length) save(p, 'Saved.'); else toast('Nothing to save.'); return; }
+      if (S.d.missionList.some(x => x.name.toLowerCase() === nm.toLowerCase())) {
+        toast('Another mission already has that name. To combine the two, use Merge… under Mission tools.', true, 7000); q('.mnm').focus(); return;
+      }
+      busy(ev.target, async () => {
+        if (Object.keys(p).length) setData(await run('apiSaveMission', S.creds, Object.assign({ name: m.name, date: m.first, type: m.type }, p)));
+        const to = m.status === 'Ongoing' ? nm : nm.toUpperCase();
+        S.openMission = to;
+        setData(await run('apiMergeMissions', S.creds, [m.name], to));
+        toast('Saved. Renamed to “' + to + '” everywhere.', false, 5000);
+      });
+    };
     q('.mtype').onchange = ev => save({ type: ev.target.value }, 'Type changed.');
     q('.mjt').onchange = ev => {
       const on = ev.target.checked;
